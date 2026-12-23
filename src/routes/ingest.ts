@@ -175,7 +175,10 @@ async function handleIngest(request: IngestRequest, reply: FastifyReply) {
         });
     } catch (err) {
       if (err instanceof MongoServerError && err.code === 11000) {
+        // Must match the unique index's scope, or a collision on another
+        // endpoint would hand back that endpoint's delivery_id.
         const existing = await deliveries.findOne({
+          endpoint_id: endpoint._id as ObjectId,
           idempotency_key: idempotencyKey,
         });
         if (existing) {

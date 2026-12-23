@@ -16,7 +16,13 @@ export async function ensureIndexes(db: Db): Promise<void> {
   const endpoints = db.collection("endpoints");
 
   await Promise.all([
-    deliveries.createIndex({ idempotency_key: 1 }, { unique: true, name: "uniq_idempotency_key" }),
+    // Scoped per endpoint: the same provider event (e.g. one Stripe evt_…)
+    // legitimately arrives at several endpoints. A global unique key made the
+    // second endpoint's copy look like a duplicate and silently dropped it.
+    deliveries.createIndex(
+      { endpoint_id: 1, idempotency_key: 1 },
+      { unique: true, name: "uniq_endpoint_idempotency_key" },
+    ),
     deliveries.createIndex({ endpoint_id: 1, received_at: -1 }, { name: "by_endpoint_recent" }),
     deliveries.createIndex({ status: 1, next_retry_at: 1 }, { name: "retry_scanner_esr" }),
     deliveries.createIndex(
@@ -41,4 +47,21 @@ export async function ensureIndexes(db: Db): Promise<void> {
     ),
     endpoints.createIndex({ slug: 1 }, { unique: true, name: "uniq_slug" }),
   ]);
+
+  // Only after the scoped index exists (awaited above): dropping first would
+  // leave a window with no uniqueness guarantee at all.
+  await dropIndexIfExists(deliveries, "uniq_idempotency_key");
+}
+
+async function dropIndexIfExists(
+  collection: ReturnType<Db["collection"]>,
+  name: string,
+): Promise<void> {
+  if (!(await collection.indexExists(name))) return;
+  try {
+    await collection.dropIndex(name);
+  } catch (err) {
+    // Another replica starting at the same moment may have dropped it first.
+    if ((err as { code?: number }).code !== 27) throw err; // 27 = IndexNotFound
+  }
 }
