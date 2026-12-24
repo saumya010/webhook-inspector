@@ -132,8 +132,19 @@ function isActivityScheduleInput(value: unknown, now: Date): boolean {
   return true;
 }
 
-/** A validated activity_schedule as stored: since is the write time, muted_until a Date. */
+/**
+ * A validated activity_schedule as stored: since is the write time,
+ * muted_until a Date, and only known fields are kept (it's client input).
+ */
 export function toStoredSchedule(input: Record<string, unknown>, now: Date): ActivitySchedule {
-  const { muted_until, ...rest } = input as Omit<ActivitySchedule, "since" | "muted_until"> & { muted_until?: string };
-  return { ...rest, ...(muted_until ? { muted_until: new Date(muted_until) } : {}), since: now };
+  const v = input as Omit<ActivitySchedule, "since" | "muted_until"> & { muted_until?: string };
+  return {
+    timezone: v.timezone,
+    windows: v.windows.map(({ days, start, end }) => ({ days, start, end })),
+    active_threshold_min: v.active_threshold_min,
+    off_hours_threshold_min: v.off_hours_threshold_min,
+    ...(v.alert_url ? { alert_url: v.alert_url } : {}),
+    ...(v.muted_until ? { muted_until: new Date(v.muted_until) } : {}),
+    since: now,
+  };
 }

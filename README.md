@@ -59,7 +59,9 @@ Override it per endpoint with `event_id_source`
 no ID, the key is a hash of the body, without the signature timestamp,
 so a sender that re-signs each retry still dedupes. One limit: a retry
 that straddles the provider's signature tolerance window is rejected as
-too old before deduplication can see it.
+too old before deduplication can see it. Changing `event_id_source` on a live
+endpoint changes how keys are built, so one retry that straddles the
+change can get through as new.
 
 **Forwarding.** Each forward carries Standard Webhooks headers:
 `webhook-id` is the delivery's ID, the same on every retry and replay,
@@ -79,7 +81,10 @@ never reorders or drops. With `ordering` set (`{preset:"stripe"}`,
 no time), plus `x-inspector-superseded: true` when a newer delivery for
 the same key was already delivered. Your receiver should apply
 **newest-wins**: store the occurred-at per key and ignore anything
-older, or refetch the current state from the provider's API.
+older, or refetch the current state from the provider's API. For action-style
+handlers (send an email, charge a card), dedupe on the business action
+itself, e.g. a unique constraint on `(order_id, action)`, since two
+different events can legitimately ask for the same action.
 
 **Silent gaps.** Set `activity_schedule` on an endpoint: a timezone,
 weekly active windows (local wall-clock, may cross midnight), an
@@ -89,7 +94,9 @@ optional `alert_url` (else `GAP_ALERT_URL`) and an optional
 `gap_alert.fired` and later one `gap_alert.resolved` (signed when
 `GAP_ALERT_SIGNING_SECRET` is set). Rejected (401) and duplicate
 webhooks don't count as activity, so a rotated provider secret shows up
-as a Gap. Set `GAP_MONITOR_HEARTBEAT_URL` to have an external
+as a Gap. With neither `alert_url` nor `GAP_ALERT_URL`, the alert is
+still recorded and shown in the monitor view, but its notification is
+dropped with a warning; setting a URL later doesn't resend it. Set `GAP_MONITOR_HEARTBEAT_URL` to have an external
 dead-man's-switch watch the monitor itself.
 
 **Behaviour changes for existing endpoints** (no opt-in needed): keys are

@@ -13,7 +13,7 @@ const ABANDON_AFTER_MS = 24 * 3600_000;
 const MAX_CONCURRENT_SENDS = 5;
 
 /** The alert contract (SPEC B3). The same alert always yields the same body. */
-export function buildGapAlertPayload(alert: GapAlertDoc, endpoint: EndpointRef, type: NotificationType, _now: Date) {
+export function buildGapAlertPayload(alert: GapAlertDoc, endpoint: EndpointRef, type: NotificationType) {
   const resolvedAt = type === "resolved" ? (alert.resolved_at ?? null) : null;
   const gapDurationS =
     alert.silence_s_at_fire + (resolvedAt ? Math.round((resolvedAt.getTime() - alert.fired_at.getTime()) / 1000) : 0);
@@ -59,12 +59,12 @@ export function nextNotificationState(
   };
 }
 
-const pending = (field: string) => ({
+const pendingFilter = (field: string) => ({
   [field]: { $exists: true },
   [`${field}.sent_at`]: { $exists: false },
   [`${field}.abandoned_at`]: { $exists: false },
 });
-const done = (field: string) => ({
+const settledFilter = (field: string) => ({
   $or: [{ [`${field}.sent_at`]: { $exists: true } }, { [`${field}.abandoned_at`]: { $exists: true } }],
 });
 
@@ -80,18 +80,21 @@ export async function sendPendingNotifications(db: Db, now: Date): Promise<void>
     const field = `${type}_notification`;
     const filter =
       type === "fired"
-        ? { state: { $in: ["firing", "resolved"] }, ...pending(field) }
-        : { state: "resolved", ...pending(field), ...done("fired_notification") };
+        ? { state: { $in: ["firing", "resolved"] }, ...pendingFilter(field) }
+        : { state: "resolved", ...pendingFilter(field), ...settledFilter("fired_notification") };
     const due = await timeMongoOp("gap_alerts", `pending_${type}`, () =>
       alerts.find(filter as object).limit(100).toArray(),
     );
     for (let i = 0; i < due.length; i += MAX_CONCURRENT_SENDS) {
-      await Promise.all(due.slice(i, i + MAX_CONCURRENT_SENDS).map((alert) => notifyOne(db, alert, type, now)));
+      await Promise.all(due.slice(i, i + MAX_CONCURRENT_SENDS).map((alert) => notifyOne(db, alert, type)));
     }
   }
 }
 
-async function notifyOne(db: Db, alert: GapAlertDoc, type: NotificationType, now: Date): Promise<void> {
+async function notifyOne(db: Db, alert: GapAlertDoc, type: NotificationType): Promise<void> {
+  // Each send's own time: a tick's sends can run long behind slow targets,
+  // and webhook-timestamp must be fresh for the receiver's tolerance check.
+  const now = new Date();
   await withSpan("gap_alert.notify", async (span) => {
     span.setAttribute("gap_alert.id", alert._id!.toHexString());
     span.setAttribute("gap_alert.notification", type);
@@ -99,9 +102,11 @@ async function notifyOne(db: Db, alert: GapAlertDoc, type: NotificationType, now
     const state = alert[field] as NotificationState;
     const createdAt = type === "fired" ? alert.fired_at : (alert.resolved_at ?? alert.fired_at);
 
-    const endpoint = await db
-      .collection<EndpointDoc>("endpoints")
-      .findOne({ _id: alert.endpoint_id }, { projection: { slug: 1, name: 1, activity_schedule: 1 } });
+    const endpoint = await timeMongoOp("endpoints", "gap_notify_endpoint", () =>
+      db
+        .collection<EndpointDoc>("endpoints")
+        .findOne({ _id: alert.endpoint_id }, { projection: { slug: 1, name: 1, activity_schedule: 1 } }),
+    );
     const url = endpoint?.activity_schedule?.alert_url ?? process.env.GAP_ALERT_URL;
 
     let next: NotificationState;
@@ -112,7 +117,7 @@ async function notifyOne(db: Db, alert: GapAlertDoc, type: NotificationType, now
       next = { attempts: state.attempts, last_error: "no alert target configured", abandoned_at: now };
       outcome = "no_target";
     } else {
-      const body = JSON.stringify(buildGapAlertPayload(alert, endpoint, type, now));
+      const body = JSON.stringify(buildGapAlertPayload(alert, endpoint, type));
       const secret = process.env.GAP_ALERT_SIGNING_SECRET;
       const headers = buildForwardHeaders({
         // Notification id: stable across resends, so a receiver can dedupe.

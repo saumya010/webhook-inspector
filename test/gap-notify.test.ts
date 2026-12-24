@@ -20,7 +20,7 @@ const firing: GapAlertDoc = {
 
 describe("buildGapAlertPayload", () => {
   it("fired: matches the contract in SPEC B3", () => {
-    expect(buildGapAlertPayload(firing, endpoint, "fired", t("2026-12-23T10:47:05Z"))).toEqual({
+    expect(buildGapAlertPayload(firing, endpoint, "fired")).toEqual({
       type: "gap_alert.fired",
       id: "6b2c6612b7d185502cd7c424",
       occurred_at: "2026-12-23T10:47:00.000Z",
@@ -37,7 +37,7 @@ describe("buildGapAlertPayload", () => {
 
   it("resolved: the gap ran from Last Seen to resolution", () => {
     const resolved = { ...firing, state: "resolved" as const, resolved_at: t("2026-12-23T11:30:00Z") };
-    expect(buildGapAlertPayload(resolved, endpoint, "resolved", t("2026-12-23T11:30:02Z"))).toMatchObject({
+    expect(buildGapAlertPayload(resolved, endpoint, "resolved")).toMatchObject({
       type: "gap_alert.resolved",
       occurred_at: "2026-12-23T11:30:00.000Z",
       resolved_at: "2026-12-23T11:30:00.000Z",
@@ -48,7 +48,7 @@ describe("buildGapAlertPayload", () => {
 
   it("never-seen endpoint: last_seen_at is null, text says so", () => {
     const never = { ...firing, last_seen_at_fire: null, threshold_period: "off_hours" as const, silence_threshold_min: 720 };
-    expect(buildGapAlertPayload(never, endpoint, "fired", t("2026-12-23T10:47:05Z"))).toMatchObject({
+    expect(buildGapAlertPayload(never, endpoint, "fired")).toMatchObject({
       last_seen_at: null,
       text: "⚠️ stripe-billing: no webhooks for 47 min (threshold 720, off-hours)",
     });

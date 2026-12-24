@@ -2,7 +2,7 @@ import { MongoServerError, type Db, type ObjectId } from "mongodb";
 import type { ActivitySchedule, EndpointDoc, GapAlertDoc, MonitorStatusDoc } from "../types/models.js";
 import { evaluateSilence } from "./silence.js";
 import { lastSeenAt } from "./activity.js";
-import { getCurrentTraceId, withSpan } from "../observability/tracing.js";
+import { getCurrentTraceId } from "../observability/tracing.js";
 import { timeMongoOp, webhookGapAlertsOpen } from "../observability/metrics.js";
 
 export type GapAction = "fire" | "resolve" | "close" | "none";
@@ -27,12 +27,15 @@ export function decideGapAction({ schedule, now, lastSeenAt, openAlert }: GapDec
   return silence.isGap ? "fire" : "none";
 }
 
-/** One tick of the gap monitor. Only evaluates and records state; sending is the outbox's job. */
+/**
+ * One tick of the gap monitor. Only evaluates and records state; sending is
+ * the outbox's job. Runs inside the worker's gap_monitor.check span.
+ */
 export async function runGapCheck(db: Db, now: Date, leaderInstance: string): Promise<Record<GapAction, number>> {
   const counts: Record<GapAction, number> = { fire: 0, resolve: 0, close: 0, none: 0 };
   const alerts = db.collection<GapAlertDoc>("gap_alerts");
 
-  await withSpan("gap_monitor.check", async () => {
+  {
     const endpoints = await timeMongoOp("endpoints", "gap_check_list", () =>
       db
         .collection<EndpointDoc>("endpoints")
@@ -97,9 +100,11 @@ export async function runGapCheck(db: Db, now: Date, leaderInstance: string): Pr
       counts.close++;
     }
 
-    await db
-      .collection<MonitorStatusDoc>("monitor_status")
-      .updateOne({ _id: "gap_monitor" }, { $set: { last_success_at: now, leader_instance: leaderInstance } }, { upsert: true });
-  });
+    await timeMongoOp("monitor_status", "gap_check_success", () =>
+      db
+        .collection<MonitorStatusDoc>("monitor_status")
+        .updateOne({ _id: "gap_monitor" }, { $set: { last_success_at: now, leader_instance: leaderInstance } }, { upsert: true }),
+    );
+  }
   return counts;
 }

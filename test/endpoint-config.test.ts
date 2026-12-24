@@ -171,3 +171,23 @@ describe("toStoredSchedule", () => {
     expect(stored.muted_until).toEqual(new Date("2026-12-24T00:00:00Z"));
   });
 });
+
+describe("toStoredSchedule — only known fields", () => {
+  it("drops keys the schema doesn't define", () => {
+    const stored = toStoredSchedule(
+      { timezone: "UTC", windows: [], active_threshold_min: 30, off_hours_threshold_min: null, $where: "x", extra: 1 },
+      new Date("2026-12-23T10:00:00Z"),
+    );
+    expect(Object.keys(stored).sort()).toEqual(
+      ["active_threshold_min", "off_hours_threshold_min", "since", "timezone", "windows"].sort(),
+    );
+  });
+
+  it("keeps only days/start/end in each window", () => {
+    const stored = toStoredSchedule(
+      { timezone: "UTC", windows: [{ days: ["mon"], start: "09:00", end: "17:00", note: "x" }], active_threshold_min: 30, off_hours_threshold_min: null },
+      new Date("2026-12-23T10:00:00Z"),
+    );
+    expect(stored.windows).toEqual([{ days: ["mon"], start: "09:00", end: "17:00" }]);
+  });
+});
