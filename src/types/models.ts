@@ -24,6 +24,25 @@ export interface DeliveryOrdering {
   occurred_at_source: "provider" | "received";
 }
 
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+export interface ActiveWindow {
+  days: Weekday[];
+  start: string; // "HH:MM", endpoint-local wall clock
+  end: string; // "HH:MM"; earlier than start = crosses midnight
+}
+
+// Opt-in gap monitoring (GLOSSARY: Activity Schedule). Absent = not monitored.
+export interface ActivitySchedule {
+  timezone: string; // IANA
+  windows: ActiveWindow[]; // empty = always active; overlaps union
+  active_threshold_min: number;
+  off_hours_threshold_min: number | null; // null = not monitored off-hours
+  alert_url?: string; // overrides GAP_ALERT_URL
+  muted_until?: Date;
+  since: Date; // server-set on every write; silence never counts from before it
+}
+
 export type IdempotencySource = "event_id" | "body_hash" | "none";
 
 export interface EndpointDoc {
@@ -39,6 +58,7 @@ export interface EndpointDoc {
   // Where this endpoint's Event ID lives; absent = the scheme's default.
   event_id_source?: EventIdSource;
   ordering?: OrderingConfig;
+  activity_schedule?: ActivitySchedule;
   // signing_secret_ref names an env var holding the Standard Webhooks secret
   // used to sign forwards to that destination; absent = unsigned.
   destinations: Array<{ url: string; enabled: boolean; signing_secret_ref?: string }>;
