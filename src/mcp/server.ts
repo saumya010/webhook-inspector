@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { effectiveConfig } from "../endpoints/config.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { ObjectId } from "mongodb";
@@ -35,6 +36,7 @@ export function createMcpServer(): McpServer {
         slug: e.slug,
         provider: e.provider,
         destination_count: e.destinations.length,
+        effective: effectiveConfig(e),
       }));
       return {
         content: [{ type: "text", text: JSON.stringify(compact, null, 2) }],

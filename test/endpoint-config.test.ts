@@ -1,0 +1,45 @@
+import { describe, it, expect } from "vitest";
+import { validateEndpointConfig, effectiveConfig } from "../src/endpoints/config.js";
+
+describe("validateEndpointConfig — event_id_source", () => {
+  it("accepts a body without the new fields", () => {
+    expect(validateEndpointConfig({ name: "x" })).toBeNull();
+  });
+
+  it.each([
+    [{ from: "header", name: "webhook-id" }],
+    [{ from: "body", path: "data.object.id" }],
+    [{ from: "none" }],
+  ])("accepts %j", (source) => {
+    expect(validateEndpointConfig({ event_id_source: source })).toBeNull();
+  });
+
+  it.each([
+    ["unknown from", { from: "query", name: "id" }],
+    ["header without a name", { from: "header" }],
+    ["empty path", { from: "body", path: "" }],
+    ["path starting with $ (Mongo operator injection)", { from: "body", path: "$where" }],
+    ["name over 256 chars", { from: "header", name: "h".repeat(257) }],
+    ["not an object", "webhook-id"],
+  ])("rejects %s", (_label, source) => {
+    expect(validateEndpointConfig({ event_id_source: source })).toEqual({
+      error: "invalid_event_id_source",
+      field: "event_id_source",
+    });
+  });
+});
+
+describe("effectiveConfig", () => {
+  it("shows the scheme default when nothing is configured", () => {
+    expect(effectiveConfig({ verification: { scheme: "github" } })).toEqual({
+      event_id_source: { from: "header", name: "x-github-delivery" },
+      event_id_source_is_default: true,
+    });
+  });
+
+  it("shows the configured source when set", () => {
+    expect(
+      effectiveConfig({ verification: { scheme: "stripe" }, event_id_source: { from: "none" } }),
+    ).toEqual({ event_id_source: { from: "none" }, event_id_source_is_default: false });
+  });
+});

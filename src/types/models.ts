@@ -2,6 +2,11 @@ import type { ObjectId } from "mongodb";
 
 export type VerificationScheme = "stripe" | "github" | "generic_hmac";
 
+export type EventIdSource =
+  | { from: "header"; name: string }
+  | { from: "body"; path: string } // dot path into the parsed JSON body
+  | { from: "none" }; // dedup disabled: every request is stored
+
 export interface EndpointDoc {
   _id?: ObjectId;
   name: string;
@@ -12,6 +17,8 @@ export interface EndpointDoc {
     secret_ref: string;
     tolerance_s: number;
   };
+  // Where this endpoint's Event ID lives; absent = the scheme's default.
+  event_id_source?: EventIdSource;
   destinations: Array<{ url: string; enabled: boolean }>;
   retry_policy: {
     max_attempts: number;
@@ -51,6 +58,8 @@ export interface DeliveryDoc {
   _id?: ObjectId;
   endpoint_id: ObjectId;
   idempotency_key: string;
+  // How the key was derived; absent on deliveries stored before this field existed.
+  idempotency_source?: "event_id" | "body_hash" | "none";
 
   received_at: Date;
 

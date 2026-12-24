@@ -111,12 +111,13 @@ async function handleIngest(request: IngestRequest, reply: FastifyReply) {
     }
 
     const parsedBody = tryParseJson(rawBody);
-    const idempotencyKey = deriveIdempotencyKey({
+    const { key: idempotencyKey, source: idempotencySource } = deriveIdempotencyKey({
       scheme: endpoint.verification.scheme,
       slug: endpoint.slug,
       rawBody,
       headers,
       parsedBody,
+      ...(endpoint.event_id_source ? { eventIdSource: endpoint.event_id_source } : {}),
     });
 
     const now = new Date();
@@ -127,6 +128,7 @@ async function handleIngest(request: IngestRequest, reply: FastifyReply) {
     const doc: DeliveryDoc = {
       endpoint_id: endpoint._id as ObjectId,
       idempotency_key: idempotencyKey,
+      idempotency_source: idempotencySource,
       received_at: now,
       request: {
         headers,
