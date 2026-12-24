@@ -14,8 +14,15 @@ import type { Db } from "mongodb";
 export async function ensureIndexes(db: Db): Promise<void> {
   const deliveries = db.collection("deliveries");
   const endpoints = db.collection("endpoints");
+  const gapAlerts = db.collection("gap_alerts");
 
   await Promise.all([
+    // At most one firing Gap Alert per endpoint (ADR 0001): firing is an
+    // insert, and a second leader racing to fire the same Gap gets E11000.
+    gapAlerts.createIndex(
+      { endpoint_id: 1 },
+      { unique: true, partialFilterExpression: { state: "firing" }, name: "uniq_firing_gap_alert" },
+    ),
     // Scoped per endpoint: the same provider event (e.g. one Stripe evt_…)
     // legitimately arrives at several endpoints. A global unique key made the
     // second endpoint's copy look like a duplicate and silently dropped it.

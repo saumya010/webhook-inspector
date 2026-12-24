@@ -51,6 +51,41 @@ export const webhookDeliveriesDeadTotal = new Counter({
   registers: [registry],
 });
 
+// Gap monitor (wayfinder ticket 11). A stale last_success timestamp is the
+// in-cluster signal that the monitor itself has gone silent.
+export const webhookGapChecksTotal = new Counter({
+  name: "webhook_gap_checks_total",
+  help: "Gap monitor checks, by result",
+  labelNames: ["result"] as const,
+  registers: [registry],
+});
+
+export const webhookGapCheckDuration = new Histogram({
+  name: "webhook_gap_check_duration_seconds",
+  help: "Duration of one gap monitor check",
+  registers: [registry],
+});
+
+export const webhookGapCheckLastSuccess = new Gauge({
+  name: "webhook_gap_check_last_success_timestamp_seconds",
+  help: "Unix time of the last successful gap monitor check",
+  registers: [registry],
+});
+
+export const webhookGapAlertsOpen = new Gauge({
+  name: "webhook_gap_alerts_open",
+  help: "1 while an endpoint has a firing Gap Alert",
+  labelNames: ["endpoint"] as const,
+  registers: [registry],
+});
+
+export const webhookGapAlertNotificationsTotal = new Counter({
+  name: "webhook_gap_alert_notifications_total",
+  help: "Gap Alert notification send outcomes",
+  labelNames: ["type", "outcome"] as const,
+  registers: [registry],
+});
+
 export const mongoOperationDuration = new Histogram({
   name: "mongo_operation_duration_seconds",
   help: "Duration of a MongoDB operation",

@@ -72,3 +72,15 @@ describe("ensureIndexes — ordering", () => {
     });
   });
 });
+
+describe("ensureIndexes — gap alerts", () => {
+  it("allows at most one firing Gap Alert per endpoint (ADR 0001)", async () => {
+    const { db, calls } = fakeDb([]);
+    await ensureIndexes(db);
+    expect(calls.find((c) => c.op === "create" && c.opts.name === "uniq_firing_gap_alert")).toMatchObject({
+      coll: "gap_alerts",
+      keys: { endpoint_id: 1 },
+      opts: { unique: true, partialFilterExpression: { state: "firing" } },
+    });
+  });
+});

@@ -16,19 +16,50 @@ import { sendDelivery } from "./delivery/send.js";
 import { buildForwardHeaders } from "./delivery/forward-headers.js";
 import { classifyAttempt, computeBackoffMs } from "./delivery/retry.js";
 import { tryAcquireEndpointSlot, releaseEndpointSlot } from "./delivery/endpoint-concurrency.js";
-import { tryBecomeLeader } from "./delivery/leader-lock.js";
+import { getInstanceId, tryBecomeLeader } from "./delivery/leader-lock.js";
+import { runGapCheck } from "./monitor/gap-check.js";
 import {
   webhookDeliveryAttemptsTotal,
   webhookDeliveryDuration,
   webhookDeliveriesDeadTotal,
   webhookDeliveryQueueDepth,
   timeMongoOp,
+  webhookGapChecksTotal,
+  webhookGapCheckDuration,
+  webhookGapCheckLastSuccess,
 } from "./observability/metrics.js";
 import type { DeliveryAttempt, DeliveryDoc, DeliveryStatus, EndpointDoc } from "./types/models.js";
 
 const SWEEP_INTERVAL_MS = 60_000; // per PRD §7.2
 const RETRY_SCAN_INTERVAL_MS = 5_000; // responsive enough for sub-minute backoffs
 const QUEUE_DEPTH_SAMPLE_INTERVAL_MS = 10_000;
+const GAP_CHECK_INTERVAL_MS = 60_000; // wayfinder ticket 04
+
+let gapCheckRunning = false;
+
+// Leader-gated like the sweep and scanner. A tick that finds the previous
+// one still running is skipped rather than stacked, so a slow Mongo can't
+// pile up overlapping checks.
+async function gapCheckTick(): Promise<void> {
+  if (gapCheckRunning) return;
+  gapCheckRunning = true;
+  const end = webhookGapCheckDuration.startTimer();
+  try {
+    if (!(await tryBecomeLeader())) return;
+    const counts = await runGapCheck(getDb(), new Date(), getInstanceId());
+    webhookGapChecksTotal.inc({ result: "ok" });
+    webhookGapCheckLastSuccess.setToCurrentTime();
+    if (counts.fire || counts.resolve || counts.close) {
+      console.log(`Gap check: fired ${counts.fire}, resolved ${counts.resolve}, closed ${counts.close}`);
+    }
+  } catch (err) {
+    webhookGapChecksTotal.inc({ result: "error" });
+    console.error("Gap check failed:", err);
+  } finally {
+    end();
+    gapCheckRunning = false;
+  }
+}
 const METRICS_PORT = Number(process.env.WORKER_METRICS_PORT ?? 3001);
 
 async function processDeliveryJob(job: Job<DeliveryJobData>): Promise<void> {
@@ -323,6 +354,8 @@ async function main() {
   setInterval(() => {
     sampleQueueDepth().catch((err) => console.error("Queue depth sample failed:", err));
   }, QUEUE_DEPTH_SAMPLE_INTERVAL_MS);
+
+  setInterval(() => void gapCheckTick(), GAP_CHECK_INTERVAL_MS);
 
   console.log("Worker started, listening for delivery jobs");
 }
