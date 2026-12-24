@@ -24,6 +24,8 @@ export interface DeliveryOrdering {
   occurred_at_source: "provider" | "received";
 }
 
+export type IdempotencySource = "event_id" | "body_hash" | "none";
+
 export interface EndpointDoc {
   _id?: ObjectId;
   name: string;
@@ -79,7 +81,7 @@ export interface DeliveryDoc {
   endpoint_id: ObjectId;
   idempotency_key: string;
   // How the key was derived; absent on deliveries stored before this field existed.
-  idempotency_source?: "event_id" | "body_hash" | "none";
+  idempotency_source?: IdempotencySource;
   ordering?: DeliveryOrdering;
 
   received_at: Date;

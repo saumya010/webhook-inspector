@@ -98,3 +98,22 @@ describe("effectiveConfig — ordering", () => {
     expect(effectiveConfig({ verification: { scheme: "stripe" } }).ordering).toBeNull();
   });
 });
+
+describe("validateEndpointConfig — clearing and names", () => {
+  it.each(["event_id_source", "ordering"])("accepts null for %s, meaning clear it", (field) => {
+    expect(validateEndpointConfig({ [field]: null })).toBeNull();
+  });
+
+  it("rejects a header name starting with $", () => {
+    expect(validateEndpointConfig({ event_id_source: { from: "header", name: "$id" } })).toEqual({
+      error: "invalid_event_id_source",
+      field: "event_id_source",
+    });
+  });
+
+  it("rejects a signing_secret_ref starting with $", () => {
+    expect(
+      validateEndpointConfig({ destinations: [{ url: "https://a.example", enabled: true, signing_secret_ref: "$X" }] }),
+    ).toEqual({ error: "invalid_signing_secret_ref", field: "destinations" });
+  });
+});

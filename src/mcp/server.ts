@@ -1,5 +1,4 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { effectiveConfig } from "../endpoints/config.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { ObjectId } from "mongodb";
@@ -7,6 +6,7 @@ import { getDb } from "../db/client.js";
 import { enqueueDelivery } from "../queue/delivery-queue.js";
 import { sanitizePayload } from "./sanitize.js";
 import type { DeliveryDoc, DeliveryStatus, EndpointDoc } from "../types/models.js";
+import { effectiveConfig } from "../endpoints/config.js";
 
 const MAX_FIND_DELIVERIES_LIMIT = 50;
 const DEFAULT_FIND_DELIVERIES_LIMIT = 10;

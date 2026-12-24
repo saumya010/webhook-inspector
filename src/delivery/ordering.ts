@@ -1,5 +1,5 @@
 import type { DeliveryOrdering, OrderingConfig, OrderingField } from "../types/models.js";
-import { normalizeId, readPath } from "../verification/idempotency.js";
+import { readPath, toIdentifierOrHash } from "../lib/fields.js";
 
 // Stripe's own `created` is second-resolution and Stripe says not to order by
 // it, so its preset has no occurred-at: received_at is used and marked.
@@ -29,24 +29,34 @@ export function extractOrdering(
 ): DeliveryOrdering | undefined {
   if (!config) return undefined;
   const { key: keyField, occurred_at: occurredField } = resolveOrdering(config);
-  const key = normalizeId(read(keyField, headers, parsedBody));
+  const key = toIdentifierOrHash(readField(keyField, headers, parsedBody));
   if (!key) return undefined;
 
-  const occurredAt = occurredField ? parseTime(read(occurredField, headers, parsedBody)) : undefined;
+  const occurredAt = occurredField ? parseTime(readField(occurredField, headers, parsedBody)) : undefined;
   return occurredAt
     ? { key, occurred_at: occurredAt, occurred_at_source: "provider" }
     : { key, occurred_at: receivedAt, occurred_at_source: "received" };
 }
 
-function read(field: OrderingField, headers: Record<string, string>, parsedBody: unknown): unknown {
+function readField(field: OrderingField, headers: Record<string, string>, parsedBody: unknown): unknown {
   return field.from === "header"
     ? headers[field.name_or_path.toLowerCase()]
     : readPath(parsedBody, field.name_or_path);
 }
 
-// Accepts unix seconds, unix milliseconds, or a date string.
+// Accepts unix seconds, unix milliseconds, or a date string; anything else
+// (including an unparseable string) is undefined, so the caller falls back
+// to received_at.
 function parseTime(raw: unknown): Date | undefined {
-  const numeric = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : undefined;
-  const ms = numeric !== undefined ? (numeric < 1e12 ? numeric * 1000 : numeric) : typeof raw === "string" ? Date.parse(raw) : NaN;
+  const isNumeric = typeof raw === "number" || (typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw));
+  let ms: number;
+  if (isNumeric) {
+    const n = Number(raw);
+    ms = n < 1e12 ? n * 1000 : n; // below 1e12 it can only be seconds
+  } else if (typeof raw === "string") {
+    ms = Date.parse(raw);
+  } else {
+    return undefined;
+  }
   return Number.isFinite(ms) ? new Date(ms) : undefined;
 }

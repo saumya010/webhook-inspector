@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
-import type { EventIdSource, VerificationScheme } from "../types/models.js";
+import { readPath, toIdentifierOrHash } from "../lib/fields.js";
+import type { EventIdSource, IdempotencySource, VerificationScheme } from "../types/models.js";
 
 export interface IdempotencyKeyInput {
   scheme: VerificationScheme;
@@ -11,7 +12,7 @@ export interface IdempotencyKeyInput {
   eventIdSource?: EventIdSource;
 }
 
-export type IdempotencySource = "event_id" | "body_hash" | "none";
+export type { IdempotencySource };
 
 export interface IdempotencyKey {
   key: string;
@@ -37,12 +38,10 @@ export function deriveIdempotencyKey(input: IdempotencyKeyInput): IdempotencyKey
     return { key: `${prefix}:none:${new ObjectId().toHexString()}`, source: "none" };
   }
   const raw = readEventId(input, input.eventIdSource ?? DEFAULT_EVENT_ID_SOURCE[input.scheme]);
-  const eventId = normalizeId(raw);
+  const eventId = toIdentifierOrHash(raw);
   if (eventId) return { key: `${prefix}:${eventId}`, source: "event_id" };
   return { key: `${prefix}:body:${bodyHash(input)}`, source: "body_hash" };
 }
-
-const MAX_EVENT_ID_LENGTH = 256;
 
 // Used when an endpoint sets no event_id_source; also shown to users as the
 // effective setting (src/endpoints/config.ts), so the two can't drift apart.
@@ -59,25 +58,6 @@ function readEventId(
   return source.from === "header"
     ? input.headers[source.name.toLowerCase()] // ingest lowercases header names
     : readPath(input.parsedBody, source.path);
-}
-
-export function readPath(value: unknown, path: string): unknown {
-  let current = value;
-  for (const segment of path.split(".")) {
-    if (current === null || typeof current !== "object" || Array.isArray(current)) return undefined;
-    current = (current as Record<string, unknown>)[segment];
-  }
-  return current;
-}
-
-// Only strings and numbers can identify an event; anything else counts as
-// absent and falls back to the body hash. Overlong ids are hashed, not
-// rejected — a provider's odd id shouldn't turn into lost webhooks.
-export function normalizeId(raw: unknown): string | undefined {
-  const value = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : raw;
-  if (typeof value !== "string" || value.length === 0) return undefined;
-  if (value.length <= MAX_EVENT_ID_LENGTH) return value;
-  return createHash("sha256").update(value).digest("hex");
 }
 
 // No signature timestamp in the hash: Stripe-style and Standard Webhooks

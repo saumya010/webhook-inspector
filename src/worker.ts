@@ -132,18 +132,26 @@ async function deliverOneAttempt(job: Job<DeliveryJobData>): Promise<void> {
     // (undici), which that package does not intercept. Checked the package's
     // own description before assuming otherwise.
     // Flag only, never drop (ADR 0002): the receiver's newest-wins decides.
-    const superseded = delivery.ordering
-      ? (await getDb()
-          .collection<DeliveryDoc>("deliveries")
-          .findOne(
-            {
-              endpoint_id: delivery.endpoint_id,
-              "ordering.key": delivery.ordering.key,
-              "ordering.occurred_at": { $gt: delivery.ordering.occurred_at },
-              status: "delivered",
-            },
-            { projection: { _id: 1 } },
-          )) !== null
+    // Compared only against the same occurred-at source: a provider time and
+    // a receive time aren't on the same clock.
+    const ordering = delivery.ordering;
+    const superseded = ordering
+      ? await withSpan("mongo.superseded_lookup", () =>
+          timeMongoOp("deliveries", "superseded_lookup", async () =>
+            (await getDb()
+              .collection<DeliveryDoc>("deliveries")
+              .findOne(
+                {
+                  endpoint_id: delivery.endpoint_id,
+                  "ordering.key": ordering.key,
+                  "ordering.occurred_at": { $gt: ordering.occurred_at },
+                  "ordering.occurred_at_source": ordering.occurred_at_source,
+                  status: "delivered",
+                },
+                { projection: { _id: 1 } },
+              )) !== null,
+          ),
+        )
       : false;
 
     const signingSecret = destination.signing_secret_ref

@@ -20,7 +20,7 @@ export interface ForwardHeadersInput {
 // meant for this service, and provider signatures — their timestamps go stale
 // on our retries, and our own webhook-signature replaces them. Upstream
 // Standard Webhooks headers are dropped because ours take their place.
-const DROPPED = new Set([
+const NEVER_FORWARDED_HEADERS = new Set([
   "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
   "transfer-encoding", "upgrade", "host", "content-length",
   "authorization", "cookie",
@@ -34,7 +34,7 @@ export function buildForwardHeaders(input: ForwardHeadersInput): Record<string, 
   for (const [name, value] of Object.entries(input.originalHeaders)) {
     const lower = name.toLowerCase();
     // x-inspector-* are ours alone; a sender must not be able to spoof them.
-    if (!DROPPED.has(lower) && !lower.startsWith("x-inspector-")) headers[lower] = value;
+    if (!NEVER_FORWARDED_HEADERS.has(lower) && !lower.startsWith("x-inspector-")) headers[lower] = value;
   }
 
   const timestamp = String(Math.floor(input.now.getTime() / 1000));

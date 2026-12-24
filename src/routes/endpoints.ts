@@ -11,8 +11,8 @@ interface CreateEndpointBody {
   verification?: Partial<EndpointDoc["verification"]>;
   destinations?: EndpointDoc["destinations"];
   retry_policy?: Partial<EndpointDoc["retry_policy"]>;
-  event_id_source?: EndpointDoc["event_id_source"];
-  ordering?: EndpointDoc["ordering"];
+  event_id_source?: EndpointDoc["event_id_source"] | null;
+  ordering?: EndpointDoc["ordering"] | null;
 }
 
 const withEffective = (doc: EndpointDoc) => ({ ...doc, effective: effectiveConfig(doc) });
@@ -99,12 +99,17 @@ export async function registerEndpointRoutes(app: FastifyInstance): Promise<void
       const updates: Record<string, unknown> = { updated_at: new Date() };
       // Each field is replaced whole, never merged.
       for (const key of ["name", "destinations", "retry_policy", "verification", "event_id_source", "ordering"] as const) {
-        if (request.body[key] !== undefined) updates[key] = request.body[key];
+        if (request.body[key] !== undefined && request.body[key] !== null) updates[key] = request.body[key];
+      }
+      // Optional config fields: null clears them back to "absent = default".
+      const cleared: Record<string, ""> = {};
+      for (const key of ["event_id_source", "ordering"] as const) {
+        if (request.body[key] === null) cleared[key] = "";
       }
 
       const result = await endpoints().findOneAndUpdate(
         { _id: new ObjectId(request.params.id) },
-        { $set: updates },
+        { $set: updates, ...(Object.keys(cleared).length ? { $unset: cleared } : {}) },
         { returnDocument: "after" },
       );
 
