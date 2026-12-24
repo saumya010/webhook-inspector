@@ -50,6 +50,14 @@ async function gapCheckTick(): Promise<void> {
     const counts = await runGapCheck(getDb(), new Date(), getInstanceId());
     webhookGapChecksTotal.inc({ result: "ok" });
     webhookGapCheckLastSuccess.setToCurrentTime();
+    // Monitor Heartbeat: an external service that stops hearing this ping
+    // knows the monitor itself went silent, which nothing inside can report.
+    const heartbeatUrl = process.env.GAP_MONITOR_HEARTBEAT_URL;
+    if (heartbeatUrl) {
+      fetch(heartbeatUrl, { signal: AbortSignal.timeout(10_000) }).catch((err) =>
+        console.warn("Monitor heartbeat ping failed:", err instanceof Error ? err.message : err),
+      );
+    }
     if (counts.fire || counts.resolve || counts.close) {
       console.log(`Gap check: fired ${counts.fire}, resolved ${counts.resolve}, closed ${counts.close}`);
     }
