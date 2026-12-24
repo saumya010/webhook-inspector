@@ -13,7 +13,7 @@ For Stripe, GitHub, Shopify, Standard Webhooks/Svix and one generic-HMAC provide
 
 ## Resolution (2026-12-23)
 
-Findings in research branch `research/provider-event-identity` (commit c1e1a5d), file `docs/wayfinder/heartbeat-and-dedup/research/01-provider-event-identity.md`.
+Findings: [research/01-provider-event-identity.md](research/01-provider-event-identity.md) (originally on the throwaway branch `research/provider-event-identity`, commit c1e1a5d).
 
 - Stable IDs: Stripe `body.id`, GitHub `X-GitHub-Delivery`, Shopify `X-Shopify-Webhook-Id`, Standard Webhooks `webhook-id`, Slack `event_id` (Slack retry behaviour unconfirmed).
 - Stripe and Standard Webhooks re-sign every retry with a fresh timestamp → our generic key (which hashes `x-webhook-timestamp`) makes each retry look new. Timestamp is per attempt, not per event.
