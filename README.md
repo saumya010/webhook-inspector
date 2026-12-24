@@ -186,7 +186,7 @@ tools over stdio.
 
 ```bash
 npm run typecheck
-npm test            # 199 Vitest unit tests
+npm test            # 159 Vitest unit tests
 ```
 
 Load test results (sustained ingest, burst, delivery throughput under a
