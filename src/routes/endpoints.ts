@@ -12,6 +12,7 @@ interface CreateEndpointBody {
   destinations?: EndpointDoc["destinations"];
   retry_policy?: Partial<EndpointDoc["retry_policy"]>;
   event_id_source?: EndpointDoc["event_id_source"];
+  ordering?: EndpointDoc["ordering"];
 }
 
 const withEffective = (doc: EndpointDoc) => ({ ...doc, effective: effectiveConfig(doc) });
@@ -66,6 +67,7 @@ export async function registerEndpointRoutes(app: FastifyInstance): Promise<void
         destinations: body.destinations ?? [],
         retry_policy: { ...DEFAULT_RETRY_POLICY, ...body.retry_policy },
         ...(body.event_id_source ? { event_id_source: body.event_id_source } : {}),
+        ...(body.ordering ? { ordering: body.ordering } : {}),
         created_at: now,
         updated_at: now,
       };
@@ -96,7 +98,7 @@ export async function registerEndpointRoutes(app: FastifyInstance): Promise<void
 
       const updates: Record<string, unknown> = { updated_at: new Date() };
       // Each field is replaced whole, never merged.
-      for (const key of ["name", "destinations", "retry_policy", "verification", "event_id_source"] as const) {
+      for (const key of ["name", "destinations", "retry_policy", "verification", "event_id_source", "ordering"] as const) {
         if (request.body[key] !== undefined) updates[key] = request.body[key];
       }
 

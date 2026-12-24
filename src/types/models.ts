@@ -7,6 +7,23 @@ export type EventIdSource =
   | { from: "body"; path: string } // dot path into the parsed JSON body
   | { from: "none" }; // dedup disabled: every request is stored
 
+export interface OrderingField {
+  from: "header" | "body";
+  name_or_path: string;
+}
+
+// A preset is chosen explicitly; an endpoint without `ordering` gets no
+// ordering headers at all (today's behaviour).
+export type OrderingConfig =
+  | { preset: "stripe" | "shopify" }
+  | { key: OrderingField; occurred_at?: OrderingField };
+
+export interface DeliveryOrdering {
+  key: string;
+  occurred_at: Date;
+  occurred_at_source: "provider" | "received";
+}
+
 export interface EndpointDoc {
   _id?: ObjectId;
   name: string;
@@ -19,6 +36,7 @@ export interface EndpointDoc {
   };
   // Where this endpoint's Event ID lives; absent = the scheme's default.
   event_id_source?: EventIdSource;
+  ordering?: OrderingConfig;
   // signing_secret_ref names an env var holding the Standard Webhooks secret
   // used to sign forwards to that destination; absent = unsigned.
   destinations: Array<{ url: string; enabled: boolean; signing_secret_ref?: string }>;
@@ -62,6 +80,7 @@ export interface DeliveryDoc {
   idempotency_key: string;
   // How the key was derived; absent on deliveries stored before this field existed.
   idempotency_source?: "event_id" | "body_hash" | "none";
+  ordering?: DeliveryOrdering;
 
   received_at: Date;
 

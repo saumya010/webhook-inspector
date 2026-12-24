@@ -131,6 +131,21 @@ async function deliverOneAttempt(job: Job<DeliveryJobData>): Promise<void> {
     // only patches node:http/https — sendDelivery uses the global `fetch`
     // (undici), which that package does not intercept. Checked the package's
     // own description before assuming otherwise.
+    // Flag only, never drop (ADR 0002): the receiver's newest-wins decides.
+    const superseded = delivery.ordering
+      ? (await getDb()
+          .collection<DeliveryDoc>("deliveries")
+          .findOne(
+            {
+              endpoint_id: delivery.endpoint_id,
+              "ordering.key": delivery.ordering.key,
+              "ordering.occurred_at": { $gt: delivery.ordering.occurred_at },
+              status: "delivered",
+            },
+            { projection: { _id: 1 } },
+          )) !== null
+      : false;
+
     const signingSecret = destination.signing_secret_ref
       ? process.env[destination.signing_secret_ref]
       : undefined;
@@ -148,6 +163,8 @@ async function deliverOneAttempt(job: Job<DeliveryJobData>): Promise<void> {
           originalHeaders: delivery.request.headers,
           body: delivery.request.body_raw,
           ...(signingSecret ? { secret: signingSecret } : {}),
+          ...(delivery.ordering ? { ordering: delivery.ordering } : {}),
+          superseded,
           now: new Date(),
         }),
       ),

@@ -31,7 +31,7 @@ describe("validateEndpointConfig — event_id_source", () => {
 
 describe("effectiveConfig", () => {
   it("shows the scheme default when nothing is configured", () => {
-    expect(effectiveConfig({ verification: { scheme: "github" } })).toEqual({
+    expect(effectiveConfig({ verification: { scheme: "github" } })).toMatchObject({
       event_id_source: { from: "header", name: "x-github-delivery" },
       event_id_source_is_default: true,
     });
@@ -40,7 +40,7 @@ describe("effectiveConfig", () => {
   it("shows the configured source when set", () => {
     expect(
       effectiveConfig({ verification: { scheme: "stripe" }, event_id_source: { from: "none" } }),
-    ).toEqual({ event_id_source: { from: "none" }, event_id_source_is_default: false });
+    ).toMatchObject({ event_id_source: { from: "none" }, event_id_source_is_default: false });
   });
 });
 
@@ -64,4 +64,37 @@ describe("validateEndpointConfig — destinations[].signing_secret_ref", () => {
       ).toEqual({ error: "invalid_signing_secret_ref", field: "destinations" });
     },
   );
+});
+
+describe("validateEndpointConfig — ordering", () => {
+  it.each([
+    [{ preset: "stripe" }],
+    [{ preset: "shopify" }],
+    [{ key: { from: "body", name_or_path: "order.id" } }],
+    [{ key: { from: "header", name_or_path: "x-obj" }, occurred_at: { from: "body", name_or_path: "updated_at" } }],
+  ])("accepts %j", (ordering) => {
+    expect(validateEndpointConfig({ ordering })).toBeNull();
+  });
+
+  it.each([
+    ["unknown preset", { preset: "github" }],
+    ["missing key", { occurred_at: { from: "body", name_or_path: "t" } }],
+    ["bad from", { key: { from: "query", name_or_path: "id" } }],
+    ["$ path", { key: { from: "body", name_or_path: "$gt" } }],
+    ["bad occurred_at", { key: { from: "body", name_or_path: "id" }, occurred_at: { from: "body" } }],
+  ])("rejects %s", (_label, ordering) => {
+    expect(validateEndpointConfig({ ordering })).toEqual({ error: "invalid_ordering", field: "ordering" });
+  });
+});
+
+describe("effectiveConfig — ordering", () => {
+  it("expands a chosen preset", () => {
+    expect(effectiveConfig({ verification: { scheme: "stripe" }, ordering: { preset: "stripe" } }).ordering).toEqual({
+      key: { from: "body", name_or_path: "data.object.id" },
+    });
+  });
+
+  it("is null when ordering is not configured, even for Stripe", () => {
+    expect(effectiveConfig({ verification: { scheme: "stripe" } }).ordering).toBeNull();
+  });
 });

@@ -3,6 +3,7 @@ import { MongoServerError, ObjectId } from "mongodb";
 import { getDb } from "../db/client.js";
 import { verifySignature } from "../verification/schemes.js";
 import { deriveIdempotencyKey } from "../verification/idempotency.js";
+import { extractOrdering } from "../delivery/ordering.js";
 import { enqueueDelivery } from "../queue/delivery-queue.js";
 import {
   webhookIngestTotal,
@@ -125,10 +126,13 @@ async function handleIngest(request: IngestRequest, reply: FastifyReply) {
       now.getTime() + DELIVERY_TTL_DAYS * 24 * 60 * 60 * 1000,
     );
 
+    const ordering = extractOrdering(endpoint.ordering, headers, parsedBody, now);
+
     const doc: DeliveryDoc = {
       endpoint_id: endpoint._id as ObjectId,
       idempotency_key: idempotencyKey,
       idempotency_source: idempotencySource,
+      ...(ordering ? { ordering } : {}),
       received_at: now,
       request: {
         headers,

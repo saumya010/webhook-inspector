@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { DeliveryOrdering } from "../types/models.js";
 
 export interface ForwardHeadersInput {
   // Stable across every retry, stale-claim recovery and replay, so the
@@ -10,6 +11,9 @@ export interface ForwardHeadersInput {
   // any other string used as raw bytes. Absent = forward unsigned.
   secret?: string;
   now: Date;
+  ordering?: DeliveryOrdering;
+  // A newer delivery for the same Ordering Key was already delivered.
+  superseded?: boolean;
 }
 
 // Never forwarded: hop-by-hop and length (fetch sets its own), credentials
@@ -29,12 +33,19 @@ export function buildForwardHeaders(input: ForwardHeadersInput): Record<string, 
   const headers: Record<string, string> = { "content-type": "application/json" };
   for (const [name, value] of Object.entries(input.originalHeaders)) {
     const lower = name.toLowerCase();
-    if (!DROPPED.has(lower)) headers[lower] = value;
+    // x-inspector-* are ours alone; a sender must not be able to spoof them.
+    if (!DROPPED.has(lower) && !lower.startsWith("x-inspector-")) headers[lower] = value;
   }
 
   const timestamp = String(Math.floor(input.now.getTime() / 1000));
   headers["webhook-id"] = input.deliveryId;
   headers["webhook-timestamp"] = timestamp;
+  if (input.ordering) {
+    headers["x-inspector-ordering-key"] = input.ordering.key;
+    headers["x-inspector-occurred-at"] = input.ordering.occurred_at.toISOString();
+    headers["x-inspector-occurred-at-source"] = input.ordering.occurred_at_source;
+  }
+  if (input.superseded) headers["x-inspector-superseded"] = "true";
   if (input.secret) {
     headers["webhook-signature"] = sign(input.secret, input.deliveryId, timestamp, input.body);
   }

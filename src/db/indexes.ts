@@ -45,6 +45,13 @@ export async function ensureIndexes(db: Db): Promise<void> {
       { "request.body_parsed.type": 1 },
       { name: "by_provider_event_type_sparse", sparse: true },
     ),
+    // Per-Ordering-Key history in true order, and the worker's "is there a
+    // newer delivered one?" superseded lookup. Partial: most endpoints have
+    // no ordering config, so most deliveries have no ordering field.
+    deliveries.createIndex(
+      { endpoint_id: 1, "ordering.key": 1, "ordering.occurred_at": 1 },
+      { name: "by_ordering_key", partialFilterExpression: { "ordering.key": { $exists: true } } },
+    ),
     endpoints.createIndex({ slug: 1 }, { unique: true, name: "uniq_slug" }),
   ]);
 

@@ -78,4 +78,27 @@ describe("buildForwardHeaders", () => {
     const h = buildForwardHeaders({ deliveryId: "d_1", originalHeaders: {}, body: "{}", now: NOW });
     expect(h["content-type"]).toBe("application/json");
   });
+
+  it("adds ordering headers and the superseded flag when given", () => {
+    const h = buildForwardHeaders({
+      deliveryId: "d_1", originalHeaders: {}, body: "{}", now: NOW,
+      ordering: { key: "sub_123", occurred_at: new Date("2026-12-23T09:59:58.123Z"), occurred_at_source: "provider" },
+      superseded: true,
+    });
+    expect(h).toMatchObject({
+      "x-inspector-ordering-key": "sub_123",
+      "x-inspector-occurred-at": "2026-12-23T09:59:58.123Z",
+      "x-inspector-occurred-at-source": "provider",
+      "x-inspector-superseded": "true",
+    });
+  });
+
+  it("never passes through x-inspector-* headers a sender supplied", () => {
+    const h = buildForwardHeaders({
+      deliveryId: "d_1", body: "{}", now: NOW,
+      originalHeaders: { "x-inspector-superseded": "false", "x-inspector-ordering-key": "spoofed" },
+    });
+    expect(h).not.toHaveProperty("x-inspector-superseded");
+    expect(h).not.toHaveProperty("x-inspector-ordering-key");
+  });
 });

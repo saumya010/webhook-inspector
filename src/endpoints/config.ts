@@ -1,4 +1,5 @@
-import type { EndpointDoc, EventIdSource } from "../types/models.js";
+import type { EndpointDoc, EventIdSource, OrderingConfig } from "../types/models.js";
+import { ORDERING_PRESETS, resolveOrdering } from "../delivery/ordering.js";
 import { DEFAULT_EVENT_ID_SOURCE } from "../verification/idempotency.js";
 
 export interface ConfigError {
@@ -16,6 +17,9 @@ const MAX_NAME_LENGTH = 256;
 export function validateEndpointConfig(body: Record<string, unknown>): ConfigError | null {
   if (body.event_id_source !== undefined && !isEventIdSource(body.event_id_source)) {
     return { error: "invalid_event_id_source", field: "event_id_source" };
+  }
+  if (body.ordering !== undefined && !isOrderingConfig(body.ordering)) {
+    return { error: "invalid_ordering", field: "ordering" };
   }
   if (Array.isArray(body.destinations)) {
     for (const d of body.destinations as Array<Record<string, unknown>>) {
@@ -44,16 +48,32 @@ function isEventIdSource(value: unknown): value is EventIdSource {
   }
 }
 
+function isOrderingConfig(value: unknown): value is OrderingConfig {
+  if (value === null || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  if ("preset" in v) return typeof v.preset === "string" && Object.hasOwn(ORDERING_PRESETS, v.preset);
+  return isOrderingField(v.key) && (v.occurred_at === undefined || isOrderingField(v.occurred_at));
+}
+
+function isOrderingField(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (v.from === "header" || v.from === "body") && isName(v.name_or_path) && !(v.name_or_path as string).startsWith("$");
+}
+
 function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_NAME_LENGTH;
 }
 
 /** What actually applies to an endpoint, including defaults it doesn't store. */
 export function effectiveConfig(
-  endpoint: Pick<EndpointDoc, "event_id_source"> & { verification: Pick<EndpointDoc["verification"], "scheme"> },
+  endpoint: Pick<EndpointDoc, "event_id_source" | "ordering"> & {
+    verification: Pick<EndpointDoc["verification"], "scheme">;
+  },
 ) {
   return {
     event_id_source: endpoint.event_id_source ?? DEFAULT_EVENT_ID_SOURCE[endpoint.verification.scheme],
     event_id_source_is_default: endpoint.event_id_source === undefined,
+    ordering: endpoint.ordering ? resolveOrdering(endpoint.ordering) : null,
   };
 }

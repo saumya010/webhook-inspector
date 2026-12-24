@@ -60,3 +60,15 @@ describe("ensureIndexes — endpoint-scoped idempotency", () => {
     expect(calls.some((c) => c.op === "drop")).toBe(false);
   });
 });
+
+describe("ensureIndexes — ordering", () => {
+  it("creates a partial index for per-key history and the superseded lookup", async () => {
+    const { db, calls } = fakeDb([]);
+    await ensureIndexes(db);
+    expect(calls.find((c) => c.op === "create" && c.opts.name === "by_ordering_key")).toMatchObject({
+      coll: "deliveries",
+      keys: { endpoint_id: 1, "ordering.key": 1, "ordering.occurred_at": 1 },
+      opts: { partialFilterExpression: { "ordering.key": { $exists: true } } },
+    });
+  });
+});

@@ -37,7 +37,7 @@ export function deriveIdempotencyKey(input: IdempotencyKeyInput): IdempotencyKey
     return { key: `${prefix}:none:${new ObjectId().toHexString()}`, source: "none" };
   }
   const raw = readEventId(input, input.eventIdSource ?? DEFAULT_EVENT_ID_SOURCE[input.scheme]);
-  const eventId = normalizeEventId(raw);
+  const eventId = normalizeId(raw);
   if (eventId) return { key: `${prefix}:${eventId}`, source: "event_id" };
   return { key: `${prefix}:body:${bodyHash(input)}`, source: "body_hash" };
 }
@@ -73,7 +73,7 @@ export function readPath(value: unknown, path: string): unknown {
 // Only strings and numbers can identify an event; anything else counts as
 // absent and falls back to the body hash. Overlong ids are hashed, not
 // rejected — a provider's odd id shouldn't turn into lost webhooks.
-function normalizeEventId(raw: unknown): string | undefined {
+export function normalizeId(raw: unknown): string | undefined {
   const value = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : raw;
   if (typeof value !== "string" || value.length === 0) return undefined;
   if (value.length <= MAX_EVENT_ID_LENGTH) return value;
