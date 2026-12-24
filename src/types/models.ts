@@ -156,6 +156,7 @@ export interface GapAlertDoc {
   resolved_at?: Date;
   closed_at?: Date;
   last_seen_at_fire: Date | null;
+  silence_s_at_fire: number;
   threshold_period: "active" | "off_hours";
   silence_threshold_min: number;
   trace_id?: string;

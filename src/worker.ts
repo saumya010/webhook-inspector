@@ -18,6 +18,7 @@ import { classifyAttempt, computeBackoffMs } from "./delivery/retry.js";
 import { tryAcquireEndpointSlot, releaseEndpointSlot } from "./delivery/endpoint-concurrency.js";
 import { getInstanceId, tryBecomeLeader } from "./delivery/leader-lock.js";
 import { runGapCheck } from "./monitor/gap-check.js";
+import { sendPendingNotifications } from "./monitor/gap-notify.js";
 import {
   webhookDeliveryAttemptsTotal,
   webhookDeliveryDuration,
@@ -52,6 +53,8 @@ async function gapCheckTick(): Promise<void> {
     if (counts.fire || counts.resolve || counts.close) {
       console.log(`Gap check: fired ${counts.fire}, resolved ${counts.resolve}, closed ${counts.close}`);
     }
+    // State first, then sends: a slow alert target can't delay recording a Gap.
+    await sendPendingNotifications(getDb(), new Date()).catch((err) => console.error("Gap alert sends failed:", err));
   } catch (err) {
     webhookGapChecksTotal.inc({ result: "error" });
     console.error("Gap check failed:", err);

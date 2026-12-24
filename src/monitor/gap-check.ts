@@ -61,6 +61,7 @@ export async function runGapCheck(db: Db, now: Date, leaderInstance: string): Pr
               state: "firing",
               fired_at: now,
               last_seen_at_fire: seen,
+              silence_s_at_fire: silence.silenceS,
               threshold_period: silence.period,
               silence_threshold_min: silence.thresholdMin!,
               ...(traceId ? { trace_id: traceId } : {}),
