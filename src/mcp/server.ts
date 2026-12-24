@@ -7,6 +7,7 @@ import { enqueueDelivery } from "../queue/delivery-queue.js";
 import { sanitizePayload } from "./sanitize.js";
 import type { DeliveryDoc, DeliveryStatus, EndpointDoc } from "../types/models.js";
 import { effectiveConfig } from "../endpoints/config.js";
+import { listEndpointActivity } from "../monitor/activity.js";
 
 const MAX_FIND_DELIVERIES_LIMIT = 50;
 const DEFAULT_FIND_DELIVERIES_LIMIT = 10;
@@ -16,6 +17,21 @@ export function createMcpServer(): McpServer {
     name: "webhook-inspector",
     version: "0.1.0",
   });
+
+  server.registerTool(
+    "list_endpoint_activity",
+    {
+      title: "List endpoint activity",
+      description:
+        "Read-only view of the silent-gap monitor: for each endpoint with an activity schedule, " +
+        "when it last received a webhook, which threshold applies now (active or off-hours), " +
+        "the current silence, any mute, and any open gap alert. Also when the monitor last ran.",
+      inputSchema: {},
+    },
+    async () => ({
+      content: [{ type: "text", text: JSON.stringify(await listEndpointActivity(getDb(), new Date()), null, 2) }],
+    }),
+  );
 
   server.registerTool(
     "list_endpoints",

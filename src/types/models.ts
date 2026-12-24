@@ -138,3 +138,34 @@ export interface DeliveryAttemptOverflowDoc {
   delivery_id: ObjectId;
   attempt: DeliveryAttempt;
 }
+
+// Outbox state for one notification of a Gap Alert (wayfinder ticket 05).
+export interface NotificationState {
+  sent_at?: Date;
+  attempts: number;
+  last_error?: string;
+  abandoned_at?: Date;
+}
+
+// GLOSSARY: Gap Alert. At most one "firing" per endpoint (ADR 0001).
+export interface GapAlertDoc {
+  _id?: ObjectId;
+  endpoint_id: ObjectId;
+  state: "firing" | "resolved" | "closed";
+  fired_at: Date;
+  resolved_at?: Date;
+  closed_at?: Date;
+  last_seen_at_fire: Date | null;
+  threshold_period: "active" | "off_hours";
+  silence_threshold_min: number;
+  trace_id?: string;
+  fired_notification: NotificationState;
+  resolved_notification?: NotificationState;
+}
+
+// Single doc (_id "gap_monitor") the leader writes after each successful check.
+export interface MonitorStatusDoc {
+  _id: string;
+  last_success_at: Date;
+  leader_instance: string;
+}

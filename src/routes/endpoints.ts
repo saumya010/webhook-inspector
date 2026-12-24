@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ObjectId, MongoServerError } from "mongodb";
 import { getDb } from "../db/client.js";
 import type { EndpointDoc, VerificationScheme } from "../types/models.js";
-import { effectiveConfig, validateEndpointConfig } from "../endpoints/config.js";
+import { effectiveConfig, toStoredSchedule, validateEndpointConfig } from "../endpoints/config.js";
 
 interface CreateEndpointBody {
   name: string;
@@ -13,6 +13,7 @@ interface CreateEndpointBody {
   retry_policy?: Partial<EndpointDoc["retry_policy"]>;
   event_id_source?: EndpointDoc["event_id_source"] | null;
   ordering?: EndpointDoc["ordering"] | null;
+  activity_schedule?: Record<string, unknown> | null;
 }
 
 const withEffective = (doc: EndpointDoc) => ({ ...doc, effective: effectiveConfig(doc) });
@@ -68,6 +69,7 @@ export async function registerEndpointRoutes(app: FastifyInstance): Promise<void
         retry_policy: { ...DEFAULT_RETRY_POLICY, ...body.retry_policy },
         ...(body.event_id_source ? { event_id_source: body.event_id_source } : {}),
         ...(body.ordering ? { ordering: body.ordering } : {}),
+        ...(body.activity_schedule ? { activity_schedule: toStoredSchedule(body.activity_schedule, now) } : {}),
         created_at: now,
         updated_at: now,
       };
@@ -96,15 +98,21 @@ export async function registerEndpointRoutes(app: FastifyInstance): Promise<void
       const invalid = validateEndpointConfig((request.body ?? {}) as Record<string, unknown>);
       if (invalid) return reply.code(400).send(invalid);
 
-      const updates: Record<string, unknown> = { updated_at: new Date() };
+      const now = new Date();
+      const updates: Record<string, unknown> = { updated_at: now };
       // Each field is replaced whole, never merged.
       for (const key of ["name", "destinations", "retry_policy", "verification", "event_id_source", "ordering"] as const) {
         if (request.body[key] !== undefined && request.body[key] !== null) updates[key] = request.body[key];
       }
       // Optional config fields: null clears them back to "absent = default".
       const cleared: Record<string, ""> = {};
-      for (const key of ["event_id_source", "ordering"] as const) {
+      for (const key of ["event_id_source", "ordering", "activity_schedule"] as const) {
         if (request.body[key] === null) cleared[key] = "";
+      }
+      // Replaced whole with a fresh since: an edited schedule restarts the
+      // silence clock but keeps any open Gap Alert (wayfinder ticket 04).
+      if (request.body.activity_schedule) {
+        updates.activity_schedule = toStoredSchedule(request.body.activity_schedule, now);
       }
 
       const result = await endpoints().findOneAndUpdate(

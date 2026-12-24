@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateEndpointConfig, effectiveConfig } from "../src/endpoints/config.js";
+import { validateEndpointConfig, effectiveConfig, toStoredSchedule } from "../src/endpoints/config.js";
 
 describe("validateEndpointConfig — event_id_source", () => {
   it("accepts a body without the new fields", () => {
@@ -115,5 +115,59 @@ describe("validateEndpointConfig — clearing and names", () => {
     expect(
       validateEndpointConfig({ destinations: [{ url: "https://a.example", enabled: true, signing_secret_ref: "$X" }] }),
     ).toEqual({ error: "invalid_signing_secret_ref", field: "destinations" });
+  });
+});
+
+describe("validateEndpointConfig — activity_schedule", () => {
+  const NOW = new Date("2026-12-23T10:00:00Z");
+  const valid = {
+    timezone: "Asia/Kolkata",
+    windows: [{ days: ["mon", "fri"], start: "09:00", end: "18:00" }],
+    active_threshold_min: 30,
+    off_hours_threshold_min: null,
+  };
+
+  it.each([
+    ["a full schedule", valid],
+    ["no windows (always active)", { ...valid, windows: [] }],
+    ["a window crossing midnight", { ...valid, windows: [{ days: ["wed"], start: "22:00", end: "06:00" }] }],
+    ["an off-hours threshold", { ...valid, off_hours_threshold_min: 720 }],
+    ["a future mute and an https alert URL", { ...valid, muted_until: "2026-12-24T00:00:00Z", alert_url: "https://hooks.example/x" }],
+    ["null (clear)", null],
+  ])("accepts %s", (_label, activity_schedule) => {
+    expect(validateEndpointConfig({ activity_schedule }, NOW)).toBeNull();
+  });
+
+  it.each([
+    ["unknown timezone", { ...valid, timezone: "Mars/Olympus" }],
+    ["hour 24", { ...valid, windows: [{ days: ["mon"], start: "24:00", end: "09:00" }] }],
+    ["bad time format", { ...valid, windows: [{ days: ["mon"], start: "9:00", end: "18:00" }] }],
+    ["start equal to end", { ...valid, windows: [{ days: ["mon"], start: "09:00", end: "09:00" }] }],
+    ["unknown day", { ...valid, windows: [{ days: ["funday"], start: "09:00", end: "18:00" }] }],
+    ["no days", { ...valid, windows: [{ days: [], start: "09:00", end: "18:00" }] }],
+    ["threshold below 5", { ...valid, active_threshold_min: 4 }],
+    ["fractional threshold", { ...valid, active_threshold_min: 7.5 }],
+    ["off-hours threshold below 5", { ...valid, off_hours_threshold_min: 1 }],
+    ["mute in the past", { ...valid, muted_until: "2026-12-23T09:00:00Z" }],
+    ["non-http alert URL", { ...valid, alert_url: "ftp://x.example" }],
+    ["client-supplied since", { ...valid, since: "2026-01-01T00:00:00Z" }],
+    ["missing timezone", { ...valid, timezone: undefined }],
+  ])("rejects %s", (_label, activity_schedule) => {
+    expect(validateEndpointConfig({ activity_schedule }, NOW)).toEqual({
+      error: "invalid_activity_schedule",
+      field: "activity_schedule",
+    });
+  });
+});
+
+describe("toStoredSchedule", () => {
+  it("stamps since with the write time and turns muted_until into a Date", () => {
+    const now = new Date("2026-12-23T10:00:00Z");
+    const stored = toStoredSchedule(
+      { timezone: "UTC", windows: [], active_threshold_min: 30, off_hours_threshold_min: null, muted_until: "2026-12-24T00:00:00Z" },
+      now,
+    );
+    expect(stored.since).toEqual(now);
+    expect(stored.muted_until).toEqual(new Date("2026-12-24T00:00:00Z"));
   });
 });

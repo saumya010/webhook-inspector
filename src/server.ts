@@ -9,6 +9,7 @@ import { registerIngestRoute } from "./routes/ingest.js";
 import { registerEndpointRoutes } from "./routes/endpoints.js";
 import { registerDeliveryRoutes } from "./routes/deliveries.js";
 import { registerMetricsRoute } from "./routes/metrics.js";
+import { registerMonitorRoutes } from "./routes/monitor.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const API_KEY = process.env.API_KEY;
@@ -59,6 +60,7 @@ async function main() {
   await registerIngestRoute(app);
   await registerEndpointRoutes(app);
   await registerDeliveryRoutes(app);
+  await registerMonitorRoutes(app);
 
   await app.listen({ port: PORT, host: "0.0.0.0" });
 }
