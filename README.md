@@ -40,8 +40,63 @@ not just "receive a POST and call a URL."
   starve delivery to every other endpoint.
 - **Is fully observable.** Prometheus metrics, and a single Jaeger trace
   spanning a delivery from ingest through its final attempt.
+- **Notices when webhooks stop.** An endpoint can opt into an activity
+  schedule; if nothing arrives within its threshold during active hours,
+  one alert fires to your chat webhook, and one more when traffic is back.
 - **Is debuggable by an agent, not just a human.** An MCP server exposes
   the same lookups (and a guarded replay action) as tools.
+
+## Duplicates, ordering and silent gaps
+
+**Duplicates.** Every webhook gets an idempotency key scoped to its
+endpoint, so the same provider event sent to two endpoints is stored
+twice (once each), and a retry to the same endpoint is answered
+`duplicate: true` without a second record. The key comes from the
+provider's event ID: Stripe's body `id`, GitHub's `X-GitHub-Delivery`,
+and for the generic scheme the Standard Webhooks `webhook-id` header.
+Override it per endpoint with `event_id_source`
+(`{from:"header",name}`, `{from:"body",path}` or `{from:"none"}`). With
+no ID, the key is a hash of the body, without the signature timestamp,
+so a sender that re-signs each retry still dedupes. One limit: a retry
+that straddles the provider's signature tolerance window is rejected as
+too old before deduplication can see it.
+
+**Forwarding.** Each forward carries Standard Webhooks headers:
+`webhook-id` is the delivery's ID, the same on every retry and replay,
+so your receiver can dedupe on it; `webhook-signature` is added when a
+destination has a `signing_secret_ref` (the name of an env var holding a
+`whsec_` secret). Original headers are passed through except hop-by-hop
+headers, `host`, `content-length`, `authorization`, `cookie`, the
+provider's signature headers, incoming `webhook-*` headers, and any
+incoming `x-inspector-*` header (so a sender can't spoof the ones below).
+
+**Ordering — this is not a FIFO queue.** No provider guarantees order,
+and retries reorder anything that started in order, so the inspector
+never reorders or drops. With `ordering` set (`{preset:"stripe"}`,
+`{preset:"shopify"}`, or an explicit `{key, occurred_at}`), forwards add
+`x-inspector-ordering-key`, `x-inspector-occurred-at` and
+`-occurred-at-source` (`provider`, or `received` when the provider gives
+no time), plus `x-inspector-superseded: true` when a newer delivery for
+the same key was already delivered. Your receiver should apply
+**newest-wins**: store the occurred-at per key and ignore anything
+older, or refetch the current state from the provider's API.
+
+**Silent gaps.** Set `activity_schedule` on an endpoint: a timezone,
+weekly active windows (local wall-clock, may cross midnight), an
+active-hours threshold in minutes, an optional off-hours threshold, an
+optional `alert_url` (else `GAP_ALERT_URL`) and an optional
+`muted_until`. The worker checks every minute; a Gap fires one
+`gap_alert.fired` and later one `gap_alert.resolved` (signed when
+`GAP_ALERT_SIGNING_SECRET` is set). Rejected (401) and duplicate
+webhooks don't count as activity, so a rotated provider secret shows up
+as a Gap. Set `GAP_MONITOR_HEARTBEAT_URL` to have an external
+dead-man's-switch watch the monitor itself.
+
+**Behaviour changes for existing endpoints** (no opt-in needed): keys are
+scoped per endpoint; generic endpoints prefer `webhook-id` and fall back
+to a timestamp-free body hash; forwards carry the headers above. Every
+other new field is opt-in, and endpoint responses show the resolved
+settings in an `effective` block.
 
 ## Quick start
 
@@ -99,6 +154,7 @@ delivery worker in a second terminal).
 | `POST /api/deliveries/:id/replay` | Re-queue one delivery |
 | `POST /api/deliveries/replay-bulk` | Re-queue many dead deliveries at once, scoped by endpoint/time range |
 | `GET /api/deliveries/stats` | Aggregated counts by status |
+| `GET /api/monitor/endpoints` | Silent-gap view: last seen, threshold now, silence, open alert, monitor health |
 | `GET /metrics` | Prometheus exposition (also on the worker, port `3001`) |
 
 All `/api/*` routes require `Authorization: Bearer <API_KEY>` (set via the
@@ -115,14 +171,15 @@ docker compose run --rm mcp
 ```
 
 Exposes `list_endpoints`, `find_deliveries`, `get_delivery`,
-`delivery_stats`, `replay_delivery`, and `replay_dead_deliveries` as MCP
+`delivery_stats`, `list_endpoint_activity`, `replay_delivery`, and
+`replay_dead_deliveries` as MCP
 tools over stdio.
 
 ## Testing it
 
 ```bash
 npm run typecheck
-npm test            # 42 Vitest unit tests
+npm test            # 199 Vitest unit tests
 ```
 
 Load test results (sustained ingest, burst, delivery throughput under a
