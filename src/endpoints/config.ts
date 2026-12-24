@@ -17,6 +17,13 @@ export function validateEndpointConfig(body: Record<string, unknown>): ConfigErr
   if (body.event_id_source !== undefined && !isEventIdSource(body.event_id_source)) {
     return { error: "invalid_event_id_source", field: "event_id_source" };
   }
+  if (Array.isArray(body.destinations)) {
+    for (const d of body.destinations as Array<Record<string, unknown>>) {
+      if (d?.signing_secret_ref !== undefined && !isName(d.signing_secret_ref)) {
+        return { error: "invalid_signing_secret_ref", field: "destinations" };
+      }
+    }
+  }
   return null;
 }
 

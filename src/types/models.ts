@@ -19,7 +19,9 @@ export interface EndpointDoc {
   };
   // Where this endpoint's Event ID lives; absent = the scheme's default.
   event_id_source?: EventIdSource;
-  destinations: Array<{ url: string; enabled: boolean }>;
+  // signing_secret_ref names an env var holding the Standard Webhooks secret
+  // used to sign forwards to that destination; absent = unsigned.
+  destinations: Array<{ url: string; enabled: boolean; signing_secret_ref?: string }>;
   retry_policy: {
     max_attempts: number;
     backoff_base_ms: number;

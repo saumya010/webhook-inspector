@@ -43,3 +43,25 @@ describe("effectiveConfig", () => {
     ).toEqual({ event_id_source: { from: "none" }, event_id_source_is_default: false });
   });
 });
+
+describe("validateEndpointConfig — destinations[].signing_secret_ref", () => {
+  it("accepts destinations with and without a signing secret ref", () => {
+    expect(
+      validateEndpointConfig({
+        destinations: [
+          { url: "https://a.example/hook", enabled: true },
+          { url: "https://b.example/hook", enabled: true, signing_secret_ref: "DEST_SECRET_B" },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it.each([["empty", ""], ["not a string", 42], ["too long", "S".repeat(257)]])(
+    "rejects a signing_secret_ref that is %s",
+    (_label, ref) => {
+      expect(
+        validateEndpointConfig({ destinations: [{ url: "https://a.example", enabled: true, signing_secret_ref: ref }] }),
+      ).toEqual({ error: "invalid_signing_secret_ref", field: "destinations" });
+    },
+  );
+});

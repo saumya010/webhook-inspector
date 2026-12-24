@@ -13,6 +13,7 @@ import { claimDelivery, sweepStaleClaims } from "./delivery/claim.js";
 import { scanDueRetries } from "./delivery/retry-scanner.js";
 import { recordAttempt } from "./delivery/record-attempt.js";
 import { sendDelivery } from "./delivery/send.js";
+import { buildForwardHeaders } from "./delivery/forward-headers.js";
 import { classifyAttempt, computeBackoffMs } from "./delivery/retry.js";
 import { tryAcquireEndpointSlot, releaseEndpointSlot } from "./delivery/endpoint-concurrency.js";
 import { tryBecomeLeader } from "./delivery/leader-lock.js";
@@ -130,10 +131,26 @@ async function deliverOneAttempt(job: Job<DeliveryJobData>): Promise<void> {
     // only patches node:http/https — sendDelivery uses the global `fetch`
     // (undici), which that package does not intercept. Checked the package's
     // own description before assuming otherwise.
+    const signingSecret = destination.signing_secret_ref
+      ? process.env[destination.signing_secret_ref]
+      : undefined;
+    if (destination.signing_secret_ref && !signingSecret) {
+      console.warn(
+        `Destination signing secret ${destination.signing_secret_ref} is not set; forwarding delivery ${deliveryId} unsigned`,
+      );
+    }
     const result = await withSpan("http.request", () =>
-      sendDelivery(destination.url, delivery.request.body_raw, {
-        "Content-Type": "application/json",
-      }),
+      sendDelivery(
+        destination.url,
+        delivery.request.body_raw,
+        buildForwardHeaders({
+          deliveryId,
+          originalHeaders: delivery.request.headers,
+          body: delivery.request.body_raw,
+          ...(signingSecret ? { secret: signingSecret } : {}),
+          now: new Date(),
+        }),
+      ),
     );
     endDeliveryTimer();
 
